@@ -1,0 +1,25 @@
+{
+  "name": "mem0-patch",
+  "private": true,
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "lint": "eslint . --max-warnings=0",
+    "build": "node --check scripts/e2e-copy.mjs && node --check scripts/verify-qdrant.mjs && node test/build.mjs",
+    "test": "node --test test/*.test.mjs && bash test/qdrant.sh",
+    "pretest": "npm run build"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@mem0/openclaw-mem0": "1.2.1",
+    "@qdrant/js-client-rest": "1.21.0",
+    "eslint": "10.17.0",
+    "globals": "17.15.1",
+    "mem0ai": "3.3.1"
+  },
+  "overrides": {
+    "mem0ai": "$mem0ai",
+    "zod": "4.6.7"
+  }
+}

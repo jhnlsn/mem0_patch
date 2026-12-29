@@ -1,6 +1,8 @@
 # Patching instructions
 
-You are updating an installed OpenClaw Mem0 plugin to current versions and patching it. Follow the steps in order, in one Bash shell.
+For repository changes, follow [CONTRIBUTING.md](CONTRIBUTING.md). Run the checks in this checkout. Never use live data or provider credentials in CI.
+
+For an installed OpenClaw Mem0 plugin update, follow the steps below in order, in one Bash shell. The current Qdrant target has passed disposable tests only. Confirm the planned server version before changing a live installation.
 
 ## Rules
 
@@ -38,7 +40,7 @@ Check [mem0ai/mem0#7495](https://github.com/mem0ai/mem0/issues/7495). If a fix i
 ```bash
 PLUGIN_VER=1.2.1
 MEM0_VER=3.3.1
-CLIENT_VER=1.20.0
+CLIENT_VER=1.21.0
 WORK="$(mktemp -d "$HOME/mem0-build.XXXXXX")"
 cd "$WORK"
 npm pack "@mem0/openclaw-mem0@$PLUGIN_VER" --ignore-scripts --silent
@@ -51,17 +53,19 @@ tar -xzf ./*.tgz && mv package candidate
 cd "$WORK/candidate"
 jq --arg m "$MEM0_VER" --arg c "$CLIENT_VER" '
   .dependencies.mem0ai=$m | .dependencies["@qdrant/js-client-rest"]=$c
-  | .overrides={"mem0ai":$m,"@qdrant/js-client-rest":$c}
+  | .overrides={"mem0ai":$m,"@qdrant/js-client-rest":$c,"zod":"4.6.7"}
   | del(.devDependencies,.pnpm)' package.json > package.json.new && mv package.json.new package.json
 ```
 
 `mem0ai` loads some provider libraries only when used, and does not install them for you. For the Ollama embedder:
 
 ```bash
-RANGE="$(jq -r .peerDependencies.ollama <(npm view "mem0ai@$MEM0_VER" --json))"
+RANGE="$(npm view "mem0ai@$MEM0_VER" peerDependencies.ollama)"
 OLLAMA_VER="$(npm view "ollama@$RANGE" version --json | jq -r 'if type=="array" then last else . end')"
 jq --arg o "$OLLAMA_VER" '.dependencies.ollama=$o' package.json > package.json.new && mv package.json.new package.json
 ```
+
+The Zod override addresses [GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5) outside Mem0’s declared range. Verify provider compatibility in step 7.
 
 For other providers, check `peerDependencies` of `mem0ai` and add what the configured provider needs.
 
@@ -155,7 +159,7 @@ The bundler may rename `resolve2`. Matching that rename is acceptable if the log
 Set `SERVER_TAG` to the Qdrant server version that will be live after this run.
 
 ```bash
-SERVER_TAG=v1.20.2
+SERVER_TAG=v1.21.0
 node --check "$WORK/candidate/dist/index.js"
 wait_q() { for i in $(seq 90); do curl -sf -m 3 "http://127.0.0.1:$1/readyz" >/dev/null && return 0; sleep 1; done; return 1; }
 docker run -d --rm --name mem0-canary -p 127.0.0.1:16333:6333 "qdrant/qdrant:$SERVER_TAG"
@@ -198,8 +202,14 @@ Keep the old copy outside the `extensions` directory.
 
 ```bash
 systemctl --user stop openclaw-gateway.service
-mv "$LIVE" "$BACKUP/plugin-old" && cp -a "$WORK/candidate" "$LIVE" \
-  || { rm -rf "$LIVE"; mv "$BACKUP/plugin-old" "$LIVE"; echo "install failed, restored"; }
+if mv -T "$LIVE" "$BACKUP/plugin-old"; then
+  if ! cp -aT "$WORK/candidate" "$LIVE"; then
+    if [ -e "$LIVE" ]; then mv -T "$LIVE" "$BACKUP/plugin-failed"; fi
+    mv -T "$BACKUP/plugin-old" "$LIVE" && echo "install failed, restored"
+  fi
+else
+  echo "Could not save old plugin, installation skipped"
+fi
 systemctl --user start openclaw-gateway.service
 ```
 

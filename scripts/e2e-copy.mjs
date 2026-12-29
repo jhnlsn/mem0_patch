@@ -2,17 +2,20 @@
 // Usage: node scripts/e2e-copy.mjs /path/to/candidate-plugin
 // Uses your configured LLM and embedder (may incur API cost). Export any
 // variables that openclaw.json references before running.
-import fs from "node:fs"; import os from "node:os"; import path from "node:path"; import assert from "node:assert/strict";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { pathToFileURL } from "node:url";
-const dir = process.argv[2];
-const cfg = JSON.parse(fs.readFileSync(path.join(process.env.OPENCLAW_STATE_DIR || path.join(os.homedir(), ".openclaw"), "openclaw.json"))).plugins.entries["openclaw-mem0"].config;
-const oss = structuredClone(cfg.oss);
-const sub = (v) => typeof v === "string" ? v.replace(/\$\{(\w+)\}/g, (_, n) => process.env[n] ?? "") : v;
-for (const part of [oss.llm, oss.embedder]) for (const k in part.config) part.config[k] = sub(part.config[k]);
-oss.vectorStore.config.url = "http://127.0.0.1:16333";
+import { canaryConfig } from "./canary-config.mjs";
+
+assert.ok(process.argv[2], "Provide the candidate plugin directory");
+const dir = path.resolve(process.argv[2]);
+const state = process.env.OPENCLAW_STATE_DIR || path.join(os.homedir(), ".openclaw");
+const { userId, memory } = canaryConfig(fs.readFileSync(path.join(state, "openclaw.json"), "utf8"), process.env);
 const { Memory } = await import(pathToFileURL(path.join(dir, "node_modules/mem0ai/dist/oss/index.mjs")));
-const mem = new Memory({ version: "v1.1", ...oss, customInstructions: cfg.customInstructions, historyDbPath: path.join(path.dirname(dir), "canary-history.db") });
-const filters = { user_id: cfg.userId };
+const mem = new Memory({ ...memory, historyDbPath: path.join(path.dirname(dir), "canary-history.db") });
+const filters = { user_id: userId };
 const all = await mem.getAll({ filters, topK: 1000 }); console.log("getAll:", all.results.length);
 const s = await mem.search("preferences", { filters, topK: 5 }); console.log("search existing:", s.results.length); assert.ok(s.results.length);
 const user = "canary-e2e";

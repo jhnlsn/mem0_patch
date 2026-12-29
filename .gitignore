@@ -1,1 +1,4 @@
 memory.db
+node_modules/
+openclaw.json
+canary-history.db*
